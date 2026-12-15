@@ -4,7 +4,7 @@
 
 ## 当前进度
 
-- 工程在 `D:\gitwork\swdtoolwork\appwork`。用 `D:\soft\HBuilderX.5.38\HBuilderX\HBuilderX.exe` 打开这一层。技术栈为 uni-app Vue 3、UTS 和原生 Java，Android 最低 API 23，目标 API 35。
+- 工程在 `D:\gitwork\swdtoolwork\offline-swdtool\appwork`（已并入 offline-swdtool 仓库）。用 `D:\soft\HBuilderX.5.38\HBuilderX\HBuilderX.exe` 打开这一层。技术栈为 uni-app Vue 3、UTS 和原生 Java，Android 最低 API 23，目标 API 35。
 - 优先验收 USB 状态、当前镜像累计成功次数、微信接收固件、下载到烧录器。手动触发目标板烧录也已实现。PC 流水烧录、制作 AESBIN、升级烧录器自身固件未移植。
 - 已通过 HBuilderX 5.38 的 App 资源和 H5 构建。交接前重跑了 Java 编译和协议测试，结果为 `javac exit 0` 和 `PASS - 155 checks`。编译有一条 ImportActivity 使用旧版 Android API 的弃用提示。155 是断言数量，测试只覆盖固件解析和模拟串口协议。
 - 2026-12-15 补做了 APK 打包：账号 247490598@qq.com 下已分配 appid `__UNI__969D0F8`，云打包使用「Android 云端证书 + 包名 `com.swdtool.mobile` + 正式包 + 快速安心打包」，广告联盟全部未勾选。产物在 [unpackage/release/apk/__UNI__969D0F8__20261215153709.apk](unpackage/release/apk/__UNI__969D0F8__20261215153709.apk)，约 14.3 MB。已核对合并清单含 `com.swdtool.mobile`、`ImportActivity`、`PickActivity`、`android.hardware.usb.host`，`classes3.dex` 含 `uts/sdk/modules/swdUsb`。云端证书与该包名绑定，后续升级包必须沿用同一 DCloud 账号和包名，否则装不上、会变成两个应用。
@@ -74,7 +74,7 @@
 | `Protocol.java` | `request` 负责组帧、拆包和 CRC16 校验，`Info` 和 `Status` 解析应答，`upload` 下载镜像，`program` 手动触发烧录 |
 | [tests/ProtocolTest.java](tests/ProtocolTest.java) | 模拟设备、固定 AESBIN 样本、异常应答与分包测试。协议修复后补对应回归用例 |
 
-对照工程在 `..\offline-swdtool\Stm32F103_SWDTOOL\`。电脑端看 `host_tool/online_prog.py` 的 `poll_device`、`run_upload`、`run_offline`，以及 `boot_flash.py` 的 `AppLink` 和 `aesbin.py` 的 `parse_bytes`。设备端看 `app_offline_prog/source/proto.c`、`main.c`、`usb_cdc.c`、`usb_comp.c`。本轮未改动原工程。
+对照工程在 `..\Stm32F103_SWDTOOL\`（与 appwork 同级）。电脑端看 `host_tool/online_prog.py` 的 `poll_device`、`run_upload`、`run_offline`，以及 `boot_flash.py` 的 `AppLink` 和 `aesbin.py` 的 `parse_bytes`。设备端看 `app_offline_prog/source/proto.c`、`main.c`、`usb_cdc.c`、`usb_comp.c`。本轮未改动原工程。
 
 ## 按现象定位
 
@@ -94,7 +94,7 @@
 在 PowerShell 运行。第二组编译依赖本次留在生成目录的 Android 35 平台库，若清理过 `unpackage`，将 `$jar` 指向本机 SDK 的 `platforms\android-35\android.jar`。这些命令不会生成 APK。
 
 ```powershell
-Set-Location 'D:\gitwork\swdtoolwork\appwork'
+Set-Location 'D:\gitwork\swdtoolwork\offline-swdtool\appwork'
 & .\tests\run.ps1
 
 $hx = 'D:\soft\HBuilderX.5.38\HBuilderX'

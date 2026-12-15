@@ -2,7 +2,7 @@
 
 继续调试请先看 [AI 调试交接笔记](HANDOFF.md)，其中记录了测试结果、源码入口和真机排查顺序。
 
-这是 HBuilderX 的 uni-app Vue 3 项目。安卓端通过 UTS 混编 Java 调用 USB Host，不需要安装串口驱动。协议对应同工作区 `offline-swdtool/Stm32F103_SWDTOOL` 的 `host_tool/online_prog.py`、`boot_flash.py`、`aesbin.py` 及 `app_offline_prog/source/proto.c`。
+这是 HBuilderX 的 uni-app Vue 3 项目。安卓端通过 UTS 混编 Java 调用 USB Host，不需要安装串口驱动。协议对应同仓库同级目录 `Stm32F103_SWDTOOL` 的 `host_tool/online_prog.py`、`boot_flash.py`、`aesbin.py` 及 `app_offline_prog/source/proto.c`。
 
 以下是手机尺寸的界面预览。右侧使用模拟设备数据，左侧为未连接状态。
 
@@ -10,7 +10,7 @@
 
 ## 用 HBuilderX 运行
 
-1. 启动 `D:\soft\HBuilderX.5.38\HBuilderX\HBuilderX.exe`，选择「文件 → 打开目录」，打开 `D:\gitwork\swdtoolwork\appwork`。直接打开含 `manifest.json` 和 `pages.json` 的这一层。
+1. 启动 `D:\soft\HBuilderX.5.38\HBuilderX\HBuilderX.exe`，选择「文件 → 打开目录」，打开 `D:\gitwork\swdtoolwork\offline-swdtool\appwork`。直接打开含 `manifest.json` 和 `pages.json` 的这一层。
 2. 登录自己的 DCloud 账号，在 `manifest.json` 基础配置中获取 uni-app 应用标识。源码的 `appid` 留空，方便绑定实际账号。Android 包名可用 `com.swdtool.mobile`。发布前请妥善保管自己的签名证书。
 3. 在「发行 → 原生 App 云打包」中选择 Android，生成 APK，或在「运行 → 运行到手机或模拟器」中制作并使用 Android 自定义调试基座。调试基座需先加载项目资源，独立在手机上使用请安装完整 APK。项目含原生 Java 和 Android 清单，修改原生代码后要重新打包。标准基座、浏览器预览或直接安装 wgt 都无法验证 USB 和文件接收。
 4. 使用 Android 6.0 及以上、支持 USB Host 的手机。先安装应用，再用 OTG 数据线连接烧录器。部分手机需要在系统设置中开启 OTG，调试时可用无线 ADB。只接一台烧录器，按提示允许 USB 访问，拒绝后可点「授权」重试。
