@@ -1,0 +1,9 @@
+{
+  "id": "swd-usb",
+  "displayName": "SWD USB CDC",
+  "version": "1.0.0",
+  "description": "SWDPROG1 Android USB Host and firmware import",
+  "engines": {"HBuilderX": "^4.25"},
+  "dcloudext": {"type": "uts"},
+  "uni_modules": {"dependencies": [], "encrypt": []}
+}

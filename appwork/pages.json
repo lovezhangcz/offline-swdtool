@@ -1,0 +1,6 @@
+{
+  "pages": [
+    { "path": "pages/index/index", "style": {"navigationStyle": "custom", "navigationBarTitleText": "SWD 烧录助手"} }
+  ],
+  "globalStyle": {"navigationBarTextStyle": "black", "navigationBarBackgroundColor": "#f1f5f8", "backgroundColor": "#f1f5f8"}
+}

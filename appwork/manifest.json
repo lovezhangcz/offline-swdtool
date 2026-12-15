@@ -1,0 +1,42 @@
+{
+    "name" : "SWD 烧录助手",
+    "appid" : "__UNI__969D0F8",
+    "description" : "STM32F103 SWDTOOL 离线烧录器 Android 上位机",
+    "versionName" : "1.0.1",
+    "versionCode" : "101",
+    "transformPx" : false,
+    "vueVersion" : "3",
+    "app-plus" : {
+        "usingComponents" : true,
+        "nvueStyleCompiler" : "uni-app",
+        "compilerVersion" : 3,
+        "splashscreen" : {
+            "alwaysShowBeforeRender" : true,
+            "autoclose" : true,
+            "waiting" : true,
+            "delay" : 0
+        },
+        "distribute" : {
+            "icons" : {
+                "android" : {
+                    "mdpi" : "static/icons/swd-48.png",
+                    "hdpi" : "static/icons/swd-72.png",
+                    "xhdpi" : "static/icons/swd-96.png",
+                    "xxhdpi" : "static/icons/swd-144.png",
+                    "xxxhdpi" : "static/icons/swd-192.png"
+                }
+            },
+            "android" : {
+                "minSdkVersion" : 23,
+                "targetSdkVersion" : 35,
+                "permissions" : []
+            },
+            "ios" : {
+                "dSYMs" : false
+            }
+        }
+    },
+    "uniStatistics" : {
+        "enable" : false
+    }
+}

@@ -1,0 +1,7 @@
+import SwdHost from 'uts.sdk.modules.swdUsb.SwdHost'
+
+export function swdCall(action : string, token : string) : string {
+    const activity = UTSAndroid.getUniActivity()
+    if (activity == null) return '{}'
+    return SwdHost.call(activity, action, token)
+}

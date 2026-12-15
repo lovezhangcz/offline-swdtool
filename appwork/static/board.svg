@@ -1,0 +1,26 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="300" height="192" viewBox="0 0 300 192">
+ <defs>
+  <pattern id="dots" width="14" height="14" patternUnits="userSpaceOnUse"><circle cx="2" cy="2" r="1.05" fill="#9fffe8" opacity=".23"/></pattern>
+  <linearGradient id="pcb" x2="1" y2="1"><stop stop-color="#167f80"/><stop offset="1" stop-color="#134859"/></linearGradient>
+  <g id="pins" stroke="#98e6de" stroke-width="3"><path d="M-18-34v11m6-11v11m6-11v11m6-11v11m6-11v11m6-11v11m6-11v11"/></g>
+  <g id="hole"><circle r="6" fill="#102b3c" stroke="#90e2d6" stroke-width="2"/></g>
+ </defs>
+ <path fill="url(#dots)" d="M0 0h300v192H0z"/>
+ <g transform="translate(155 96) rotate(-26) skewX(13) scale(1 .88)">
+  <rect x="-99" y="-59" width="203" height="130" rx="15" fill="#092331"/>
+  <rect x="-101" y="-66" width="203" height="130" rx="14" fill="#0a3340" stroke="#337a83" stroke-width="2"/>
+  <rect x="-101" y="-72" width="203" height="130" rx="14" fill="url(#pcb)" stroke="#62d4ca" stroke-width="2"/>
+  <g fill="none" stroke="#51b4b1" stroke-width="1.6">
+   <path d="M-81-21h25l19-20h45l17 17m-108 41h30l20 20h54l34-34h31M22-14l27-27h34M28-9l24-24h31M29-3l22-22h32M29 3l21-20h34M-77-40l14 14h6l21-22h48m-83 75h15l17 17h50M-59 7h12l8 9h21m-41-15h14l8 9h19m-53-38h13l18 18h18"/>
+  </g>
+  <use xlink:href="#hole" x="-85" y="-56"/><use xlink:href="#hole" x="-85" y="42"/><use xlink:href="#hole" x="86" y="42"/><use xlink:href="#hole" x="86" y="-56"/>
+  <g transform="translate(1 -6)"><use xlink:href="#pins"/><use xlink:href="#pins" transform="rotate(90)"/><use xlink:href="#pins" transform="rotate(180)"/><use xlink:href="#pins" transform="rotate(270)"/>
+   <rect x="-26" y="-26" width="52" height="53" rx="4" fill="#0a2739" stroke="#6ac0bf"/><circle cx="-18" cy="-18" r="2.5" fill="#68edd8"/>
+   <text x="0" y="5" text-anchor="middle" font-family="monospace" font-weight="bold" font-size="14" fill="#80c9cd">SWD</text>
+  </g>
+  <path d="M-115-23h46v40h-46z" fill="#5b8998"/><path d="M-115-28h46V9h-46z" fill="#b9e1df"/><path d="M-115-25v36m10-30v16m23-16v16" stroke="#567a86" stroke-width="5"/>
+  <rect x="65" y="-39" width="17" height="63" rx="3" fill="#102c40"/>
+  <path d="M73-33v5m0 6v5m0 6v5m0 6v5m0 6v5" stroke="#ffd784" stroke-width="7"/>
+  <path d="M-59-46h13m7 0h8m73 76h14" stroke="#94ffcc" stroke-width="6"/>
+ </g>
+</svg>

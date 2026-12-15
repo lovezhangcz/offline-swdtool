@@ -160,3 +160,17 @@ Desktop.ini
 Stm32F103_SWDTOOL/app_offline_prog/project/obj/
 Stm32F103_SWDTOOL/app_offline_prog/project/list/
 Stm32F103_SWDTOOL/app_offline_prog/build_check/
+
+# ==================================================
+# 十、appwork（uni-app Vue3 + UTS 安卓上位机）
+# ==================================================
+# 目录内另有 appwork/.gitignore 兜底，这里按新路径再声明一次，
+# 避免以后删掉局部配置后把构建产物和依赖带进仓库
+appwork/unpackage/
+appwork/.hbuilderx/
+appwork/node_modules/
+
+# HBuilderX 打包产物与中间包
+*.apk
+*.aab
+*.wgt
