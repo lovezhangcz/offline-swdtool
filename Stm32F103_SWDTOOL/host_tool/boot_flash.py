@@ -31,6 +31,7 @@ target:
 
 协议:
     boot  : ASCII 行命令 INFO / ERASE len / W addr len crc16 + 裸数据 / F len crc32 / RUN
+            STAY <magic> : 驻留 boot (magic=0x53544159); 只有此包才停, 任意字节无效
     app   : 二进制帧 AA 55 CMD LEN_L LEN_H PAYLOAD CRC16
 """
 import os
@@ -62,6 +63,7 @@ APP_BASES = (APP_BASE,)
 # 应用固件版本信息 (与 board.h 一致): 位于应用镜像/设备 Flash 固定偏移 0x100 处
 APP_FW_MAGIC = 0x53574450       # "SWDP" 本项目应用固件识别码
 APP_FW_INFO_OFFSET = 0x100
+STAY_MAGIC = 0x53544159         # "STAY" 驻留包 magic, 与 board.h 的 BOOT_STAY_MAGIC 一致
 CHUNK = 512
 BOOT_WAIT = 12.0
 
@@ -432,6 +434,15 @@ class BootLink:
         self.ser.write((line + "\n").encode())
         return self.read_line(timeout)
 
+    def stay(self, timeout=2.0):
+        """发驻留包: 只有它才能让新版 boot 停下等待升级; 定时 PING 帧不行。
+        仅供升级流程 (do_flash) 调用——擦除/分包写入耗时远超首次 3s 窗口。
+        查看类命令 (info/boot/run) 不要调用, 否则会把设备卡在 boot。"""
+        r = self.cmd("STAY 0x%08X" % STAY_MAGIC, timeout)
+        if r != "OK":
+            raise RuntimeError("boot 驻留包无应答: %r" % r)
+        return r
+
     def info(self):
         self.drain()
         self.ser.write(b"\n")          # 清掉可能残留的半行数据
@@ -466,9 +477,9 @@ def try_app(dev, timeout=1.0):
 def ensure_app(dev, timeout=3.0):
     """连接应用; 设备停在 boot 时用 boot 的 RUN 让它启动应用后再连。
 
-    USB 掉线/复位后设备会回到 boot。boot 只要收到任意字节就认为"主机在
-    线"而不再自动跳转应用; 上位机的自动重连探测帧正好会把它一直留在 boot,
-    形成"USB 连不上"的假死。这里用 boot 协议确认后显式发 RUN。"""
+    USB 掉线/复位后设备会回到 boot。新版 boot 只认 STAY <magic> 驻留包,
+    上位机的定时 PING 探测帧不再让它驻留, 一般 3s 后会自动跳回应用;
+    这里仍用 boot 协议确认后显式发 RUN, 加速跳转并兼容旧版 boot。"""
     app = try_app(dev, 0.8)
     if app is not None:
         return app
@@ -506,6 +517,9 @@ def wait_boot(dev, seconds=BOOT_WAIT):
             ser = open_port(cur)
             bl = BootLink(cur, ser)
             info = bl.info()
+            # 注意: 这里不驻留。wait_boot 也被 info/boot/run 等纯查看命令复用,
+            # 若在此发 STAY, 平时查看状态就会把设备卡在 boot, 违背"平时稳定跳转"。
+            # 真正需要长时间驻留的只有升级流程, 由 do_flash() 自行发 STAY。
             return bl, info
         except Exception as e:
             last = e
@@ -748,6 +762,7 @@ def do_flash(dev, bin_path):
 
     bl, info = enter_boot(dev, force=True)
     print("[boot]", info)
+    bl.stay()                          # 升级全程驻留: 擦除/分包写入/校验耗时远超 3s 窗口
     boot_base = info_field(info, "base")
     if boot_base is None:
         raise RuntimeError("当前 boot 未上报应用基址 (旧版 boot, 应用在 0x08001800); "

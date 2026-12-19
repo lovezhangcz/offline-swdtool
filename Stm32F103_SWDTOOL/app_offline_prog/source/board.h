@@ -237,6 +237,9 @@
 #define BKP_REG_BOOTTRY     BKP->DR2        /* boot 连续跳转失败计数, 应用启动成功后清零 */
 
 #define BOOT_FORCE_MAGIC    0x5A5Au
+/* "驻留 boot"握手包 magic: 主机发 STAY <magic>\n 才会让 boot 停下等待升级。
+   任意字节(含上位机 PING 探测帧)不再触发驻留, 避免把 boot 卡成"USB 连不上"。 */
+#define BOOT_STAY_MAGIC     0x53544159u     /* "STAY" */
 /* 连续 N 次复位都没等到应用确认启动 -> 常驻 boot, 避免坏应用把设备锁死 */
 #define BOOT_TRY_MAX        3u
 

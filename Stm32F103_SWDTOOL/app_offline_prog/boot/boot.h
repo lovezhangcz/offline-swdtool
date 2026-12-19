@@ -2,11 +2,14 @@
   * @file  boot.h
   * @brief USB CDC Bootloader 公共定义
   *
-  *   复位后先跑 boot:
-  *     - 有有效应用且 3 秒内主机没有联系 -> 直接跳转应用
-  *     - 应用写 BKP->DR1 = BOOT_FORCE_MAGIC 后软复位 -> 常驻 boot 等待升级
-  *     - 无有效应用 -> 常驻 boot
-  *     - 连续 BOOT_TRY_MAX 次复位都没等到应用确认启动 -> 常驻 boot (坏应用不会锁死设备)
+ *   复位后先跑 boot:
+ *     - 有有效应用且等待窗口内主机没有联系 -> 直接跳转应用
+ *     - 主机发 STAY <magic> (BOOT_STAY_MAGIC) -> 常驻 boot 等待升级
+ *     - 应用写 BKP->DR1 = BOOT_FORCE_MAGIC 后软复位 -> 常驻 boot 等待升级
+ *     - 无有效应用 -> 常驻 boot
+ *     - 连续 BOOT_TRY_MAX 次复位都没等到应用确认启动 -> 常驻 boot (坏应用不会锁死设备)
+ *
+ *   注: "主机联系"只由 STAY 驻留包判定, 任意字节(含定时 PING 探测帧)不算。
   *
   *   升级协议为 ASCII 文本行 (详见 boot_proto.c)
   */
@@ -44,7 +47,7 @@ void    Boot_ClearRetry(void);        /* 计数清零 */
 void    Boot_Init(void);
 void    Boot_Poll(void);              /* 主循环: 解析命令行/执行命令 */
 void    Boot_SendBanner(uint8_t app_ok, uint8_t tries);
-uint8_t Boot_HostSeen(void);          /* 主机是否已经发过命令 */
+uint8_t Boot_HostSeen(void);          /* 收到过 STAY <magic> 驻留包 (非任意字节) */
 uint8_t Boot_Busy(void);              /* 正在擦/写 */
 
 /* ---- flash 操作 (boot_flash.c) ---- */

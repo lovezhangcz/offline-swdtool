@@ -9,10 +9,13 @@
   *   ERASE <len>             -> 擦除应用区前 len 字节覆盖的页
   *   W <addr> <len> <crc16>  -> 随后跟 len 字节原始数据 (crc16-CCITT, init 0xFFFF)
   *   F <len> <crc32>         -> 校验整片 CRC32, 通过则写升级标志
-  *   RUN                     -> 跳转应用
-  *   STAY                    -> 留在 boot (不自动跳转)
-  *
-  *   错误码: 1=参数 2=flash 3=CRC 9=无有效应用
+ *   RUN                     -> 跳转应用
+ *   STAY <magic>             -> 驻留 boot (magic 必须等于 BOOT_STAY_MAGIC)
+ *
+ *   只有显式收到 STAY <magic> 整行且 magic 匹配, 才算"主机在线"而驻留 boot。
+ *   任意字节(包括上位机定时 PING 探测帧、噪声、半行)都不再触发驻留。
+ *
+ *   错误码: 1=参数 2=flash 3=CRC 9=无有效应用
   */
 #include <string.h>
 #include "boot.h"
@@ -249,7 +252,6 @@ static void handle_line(char *line)
     char *p = line;
     char *cmd = next_tok(&p);
 
-    s_host_seen = 1;
     if (!cmd) return;
 
     if (strcmp(cmd, "INFO") == 0) {
@@ -266,6 +268,14 @@ static void handle_line(char *line)
         BSP_DelayMs(50);
         Boot_JumpToApp();
     } else if (strcmp(cmd, "STAY") == 0) {
+        uint32_t magic;
+        if (!parse_num(next_tok(&p), &magic) || magic != BOOT_STAY_MAGIC) {
+            send_err(1);
+            return;
+        }
+        /* magic 正确的驻留包: 通知主循环本次上电常驻 boot, 不再自动跳转。
+           仍回 OK 兼容旧的"发 STAY 看应答"握手, 但只有带 magic 才真正驻留。 */
+        s_host_seen = 1;
         send_ok();
     } else {
         send_err(1);
@@ -284,8 +294,8 @@ void Boot_Init(void)
 
 void Boot_Poll(void)
 {
-    /* 收到任何字节就认为主机在线, 不再自动跳转 (避免上位机握手期间跳走) */
-    if (s_tail != s_head) s_host_seen = 1;
+    /* 驻留只认 STAY <magic> 整行(见 handle_line)。这里不再因"收到任意字节"
+       就置 s_host_seen: 上位机定时 PING 帧、噪声、半行都不能把 boot 卡住。 */
 
     while (s_tail != s_head) {
         uint8_t b = s_ring[s_tail];
