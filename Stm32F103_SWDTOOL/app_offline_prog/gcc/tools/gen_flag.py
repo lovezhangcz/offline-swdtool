@@ -12,7 +12,7 @@ boot 的 Boot_AppValid() 判定条件:
 由 J-Link 的 loadbin 写到 0x08001800。
 
 用法:
-    python gen_flag.py <app.bin> <flag.bin>
+    python gen_flag.py <app.bin> <flag.bin> [<boot.bin> <factory.bin>]
 """
 import os
 import struct
@@ -26,8 +26,8 @@ APP_MAX = 22 * 1024
 
 
 def main():
-    if len(sys.argv) != 3:
-        print("usage: gen_flag.py <app.bin> <flag.bin>")
+    if len(sys.argv) not in (3, 5):
+        print("usage: gen_flag.py <app.bin> <flag.bin> [<boot.bin> <factory.bin>]")
         return 2
 
     bin_path, flag_path = sys.argv[1], sys.argv[2]
@@ -45,6 +45,23 @@ def main():
     crc = zlib.crc32(image) & 0xFFFFFFFF
     payload = struct.pack("<IIII", BOOT_FLAG_MAGIC, len(image), crc,
                           BOOT_FLAG_VALID)
+
+    if len(sys.argv) == 5:
+        with open(sys.argv[3], "rb") as f:
+            boot = f.read()
+        for data, base, limit in ((boot, 0x08000000, 0x1800),
+                                  (image, 0x08002000, APP_MAX)):
+            if not 8 <= len(data) <= limit:
+                raise SystemExit("Invalid image size at 0x%08X" % base)
+            sp, pc = struct.unpack_from("<II", data)
+            if not (0x20000000 < sp <= 0x20005000 and pc & 1
+                    and base <= pc < base + len(data)):
+                raise SystemExit("Invalid vector table at 0x%08X" % base)
+        # 只拼接到 App 末尾，保留 0x08007800 起的流水和离线镜像。
+        factory = boot.ljust(0x1800, b"\xff") + payload.ljust(0x800, b"\xff") + image
+        with open(sys.argv[4], "wb") as f:
+            f.write(factory)
+        print("[factory] -> %s (%d bytes @ 0x08000000)" % (sys.argv[4], len(factory)))
 
     with open(flag_path, "wb") as f:
         f.write(payload)

@@ -8,7 +8,7 @@ USB 调试闭环工具: 通过 boot 升级应用 + 抓诊断日志
     python boot_flash.py build  [target]       # 编译 APP 并生成 .bin (默认 app_cdc)
     python boot_flash.py flash  <bin>          # 升级指定 .bin (校验识别码/版本, 同/低版本拒绝)
     python boot_flash.py msc    <bin>          # 升级指定 .bin (写 U 盘 + 回读 CRC 自证)
-    python boot_flash.py upgrade [target]      # 一键: 编译 -> 升级 -> 校验版本 -> 打印日志
+    python boot_flash.py upgrade [target]      # 一键: 编译 -> 升级 -> 重启并校验版本
     python boot_flash.py boot                  # 让应用重启进入 boot
     python boot_flash.py run                   # 让 boot 启动应用
     python boot_flash.py log                   # 拉取应用诊断日志
@@ -25,15 +25,16 @@ USB 调试闭环工具: 通过 boot 升级应用 + 抓诊断日志
 target:
     app_cdc : 单功能虚拟串口 (0483:5740)
     app_msc : 复合设备, 同时出 U 盘 + 调试串口 (0483:5742), 两路都能用
-    app_cdc_256k : 同上 CDC, 给大容量主板用 (应用 0x08002000, 镜像区 112KB)
-    app_msc_256k : 同上复合设备, 给大容量主板用 (应用 0x08002000, 镜像区 112KB)
-    boot : 唯一的 boot (boot 6KB + 标志区 2KB + 应用 22KB), 两种容量通用
+    app_cdc_128k / app_msc_128k : 镜像区 96 KiB，载荷上限 95 KiB
+    app_cdc_256k / app_msc_256k : 镜像区 108 KiB，载荷上限 107 KiB
+    boot : 共用 boot (boot 6KB + 标志区 2KB + 应用 22KB)
 
 协议:
     boot  : ASCII 行命令 INFO / ERASE len / W addr len crc16 + 裸数据 / F len crc32 / RUN
             STAY <magic> : 驻留 boot (magic=0x53544159); 只有此包才停, 任意字节无效
     app   : 二进制帧 AA 55 CMD LEN_L LEN_H PAYLOAD CRC16
 """
+from contextlib import closing
 import os
 import shutil
 import struct
@@ -58,7 +59,6 @@ PID_COMP = 0x5742       # 复合设备 MSC+CDC (APP_MSC 调试版)
 SERIAL_PIDS = (PID_CDC, PID_COMP)
 APP_BASE = 0x08002000
 APP_SIZE = 22 * 1024        # APP 区 22KB (所有容量统一: boot 6KB + 标志区 2KB 之后)
-APP_BASES = (APP_BASE,)
 
 # 应用固件版本信息 (与 board.h 一致): 位于应用镜像/设备 Flash 固定偏移 0x100 处
 APP_FW_MAGIC = 0x53574450       # "SWDP" 本项目应用固件识别码
@@ -109,13 +109,19 @@ TP_NAMES = {0: "OK", 1: "SWD连接失败", 2: "目标ID不符", 3: "停机失败
 
 ROOT = os.path.dirname(os.path.abspath(__file__))
 PROJ = os.path.join(ROOT, "..", "app_offline_prog", "project")
-UV4 = r"C:\Keil_v5\UV4\UV4.exe"
-FROMELF = r"C:\Keil_v5\ARM\ARMCC\bin\fromelf.exe"
+KEIL_ROOT = os.environ.get("KEIL_ROOT") or next(
+    (root for root in (r"C:\Keil_v5", r"D:\Keil_v5")
+     if os.path.isfile(os.path.join(root, "UV4", "UV4.exe"))), r"C:\Keil_v5")
+UV4 = os.path.join(KEIL_ROOT, "UV4", "UV4.exe")
+FROMELF = os.path.join(KEIL_ROOT, "ARM", "ARMCC", "bin", "fromelf.exe")
 
 TARGETS = {
     "app_cdc": ("offline_prog_APP_CDC", "obj_app_cdc", "offline_prog_app_cdc"),
     "app_msc": ("offline_prog_APP_MSC", "obj_app_msc", "offline_prog_app_msc"),
-    # 256KB 大容量主板: 镜像区 192KB (0x08010000-0x0803FFFF), boot 与 64KB 版共用
+    "app_cdc_128k": ("offline_prog_APP_CDC_128K", "obj_app_cdc_128k",
+                     "offline_prog_app_cdc_128k"),
+    "app_msc_128k": ("offline_prog_APP_MSC_128K", "obj_app_msc_128k",
+                     "offline_prog_app_msc_128k"),
     "app_cdc_256k": ("offline_prog_APP_CDC_256K", "obj_app_cdc_256k",
                      "offline_prog_app_cdc_256k"),
     "app_msc_256k": ("offline_prog_APP_MSC_256K", "obj_app_msc_256k",
@@ -506,13 +512,33 @@ def ensure_app(dev, timeout=3.0):
     return None
 
 
-def wait_boot(dev, seconds=BOOT_WAIT):
+def _usb_location(port):
+    # Windows 的复合设备可能带接口后缀，如 1-2:1.0。
+    return (port.location or "").split(":")[0]
+
+
+def _upgrade_port(dev, location):
+    """只跟随所选 USB 插口，避免重枚举时转到另一台同 VID/PID 的烧录器。"""
+    if not location:
+        return dev
+    for p in list_ports.comports():
+        if p.vid == VID and p.pid in SERIAL_PIDS and _usb_location(p) == location:
+            return p.device
+    return None
+
+
+def wait_boot(dev, seconds=BOOT_WAIT, location=None):
     """等 boot 的串口可用。注意 app_msc(0483:5742) 进 boot(0483:5740) 会换一个
     COM 口号, 所以每轮都重新扫描端口, 不能死守进入前拿到的 dev。"""
     end = time.time() + seconds
     last = None
     while time.time() < end:
-        cur = find_port(verbose=False) or dev
+        cur = ((find_port(verbose=False) or dev) if location is None
+               else _upgrade_port(dev, location))
+        if not cur:
+            time.sleep(0.15)
+            continue
+        bl = None
         try:
             ser = open_port(cur)
             bl = BootLink(cur, ser)
@@ -522,6 +548,8 @@ def wait_boot(dev, seconds=BOOT_WAIT):
             # 真正需要长时间驻留的只有升级流程, 由 do_flash() 自行发 STAY。
             return bl, info
         except Exception as e:
+            if bl is not None:
+                bl.close()
             last = e
             time.sleep(0.3)
     raise RuntimeError("等待 boot 超时: %s" % last)
@@ -670,25 +698,30 @@ def do_msc(bin_path):
 
 # ------------------------------------------------------------------ 升级 ----
 def load_app_image(path):
-    """读取主板 APP 固件 (bin/hex), 校验向量表; 返回 (数据, 应用基址)
-
-    应用基址取复位向量所在的 1KB 页: 两版布局分别是 0x08001800 / 0x08001C00,
-    这样同一套上位机可以给两种布局烧录, 不用关心 boot 版本。"""
+    """GCC 与 Keil 共用固定 APP 基址，Reset_Handler 可位于镜像内任意页。"""
+    path = os.fspath(path)
+    if not path.lower().endswith((".bin", ".hex", ".ihx")):
+        raise ValueError("请选择烧录器 APP 的 BIN 或 HEX 文件")
     addr, data = load_image(path)
-    if path.lower().endswith((".hex", ".ihx")) and addr not in APP_BASES:
+    if path.lower().endswith((".hex", ".ihx")) and addr != APP_BASE:
         raise RuntimeError("HEX 起始地址 0x%08X 不是主板 APP 基址 0x%08X"
                            % (addr, APP_BASE))
-    if len(data) < 8 or len(data) > APP_SIZE:
-        raise RuntimeError("APP 固件大小异常: %d 字节 (上限 %d)" % (len(data), APP_SIZE))
+    if not APP_FW_INFO_OFFSET + 8 <= len(data) <= APP_SIZE:
+        raise RuntimeError("APP 长度异常 (%d 字节，上限 %d)。请选择单独的 APP，不能使用合并包"
+                           % (len(data), APP_SIZE))
     sp, rv = struct.unpack("<II", data[:8])
-    if not (0x20000000 <= sp < 0x20010000):
+    if not (0x20000000 < sp <= 0x20005000) or sp & 3:
         raise RuntimeError("不是主板 APP 固件: 向量表 SP=0x%08X" % sp)
-    base = (rv & ~1) & ~0x3FF
-    if base not in APP_BASES:
+    if (rv & 1) == 0 or not APP_BASE <= (rv & ~1) < APP_BASE + len(data):
         raise RuntimeError("不是主板 APP 固件: 复位向量 0x%08X 不在 0x%08X 起的"
                            " APP 区 (是不是选成了目标芯片固件?)"
                            % (rv, APP_BASE))
-    return data, base
+    magic, version = image_fw_info(data)
+    if magic != APP_FW_MAGIC:
+        raise RuntimeError("拒绝升级，APP 识别码不符 (0x%08X)" % magic)
+    if version in (0, 0xFFFFFFFF):
+        raise RuntimeError("拒绝升级，APP 没有有效的正式版本号")
+    return data, APP_BASE
 
 
 def image_fw_info(data):
@@ -727,49 +760,61 @@ def info_field(info, key, default=None):
 
 
 def do_flash(dev, bin_path):
-    """升级主板应用: bin/hex 均可, 镜像必须位于 APP 区
-
-    升级前校验镜像固定偏移 0x100 处的识别码与版本:
-      - 识别码不符 -> 拒绝 (防止其它项目的固件被误刷)
-      - 新版本 0    -> 调试版, 放行 (可覆盖任何版本)
-      - 新版本 <= 本机当前版本 -> 拒绝
-    本机当前版本由应用经 GET_INFO 上报; 读不到 (设备在 boot / 旧固件) 时放行。"""
+    """只升级到更高正式版本。Boot 明确报告没有有效 APP 时允许恢复。"""
     data, app_base = load_app_image(bin_path)
-
-    magic, new_ver = image_fw_info(data)
-    if magic != APP_FW_MAGIC:
-        raise RuntimeError("拒绝升级: 固件识别码 0x%08X 不是本项目 (应为 0x%08X)"
-                           % (magic or 0, APP_FW_MAGIC))
-
-    cur_ver, cur_magic = None, None
-    probe = try_app(dev, 1.0)          # 应用在线时读当前版本; 在 boot 则读不到
+    _, new_ver = image_fw_info(data)
+    location = next((_usb_location(p) for p in list_ports.comports()
+                     if p.device == dev), "")
+    probe = try_app(dev, 1.0)
     if probe is not None:
-        try:
+        with closing(probe):
             inf = probe.info()
-            cur_ver, cur_magic = inf.get("fw_version"), inf.get("fw_magic")
-        except Exception:
-            pass
-        finally:
-            probe.close()
-    if new_ver != 0 and cur_ver is not None and cur_magic == APP_FW_MAGIC:
-        if new_ver <= cur_ver:
-            raise RuntimeError("拒绝升级: 新固件版本 %s 不高于当前版本 %s "
-                               "(版本 0 为调试版, 可覆盖任何版本)"
-                               % (fmt_fw_version(new_ver), fmt_fw_version(cur_ver)))
-    print("[app] 当前版本 %s -> 新版本 %s%s"
-          % (fmt_fw_version(cur_ver), fmt_fw_version(new_ver),
-             "  (调试版, 不受版本限制)" if new_ver == 0 else ""))
+            cur_ver = inf.get("fw_version")
+            if inf.get("fw_magic") != APP_FW_MAGIC or cur_ver in (None, 0xFFFFFFFF):
+                raise RuntimeError("无法确认烧录器当前 APP 的识别码和版本，已停止升级")
+            if new_ver <= cur_ver:
+                raise RuntimeError("拒绝升级，所选版本 %s 必须高于当前版本 %s"
+                                   % (fmt_fw_version(new_ver), fmt_fw_version(cur_ver)))
+            if inf.get("state") == ST_PROGRAMMING:
+                raise RuntimeError("烧录器正在烧录目标，请等待任务完成")
+            print("[app] %s -> %s" % (fmt_fw_version(cur_ver), fmt_fw_version(new_ver)))
+            probe.reboot_to_boot()
+        time.sleep(0.4)
 
-    bl, info = enter_boot(dev, force=True)
-    print("[boot]", info)
-    bl.stay()                          # 升级全程驻留: 擦除/分包写入/校验耗时远超 3s 窗口
-    boot_base = info_field(info, "base")
-    if boot_base is None:
-        raise RuntimeError("当前 boot 未上报应用基址 (旧版 boot, 应用在 0x08001800); "
-                           "请先用 ST-Link 烧入新的 out\\boot.bin")
-    if app_base != boot_base:
-        raise RuntimeError("镜像按 0x%08X 链接, 但当前 boot 的应用基址是 0x%08X, 布局不一致"
-                           % (app_base, boot_base))
+    bl, info = wait_boot(dev, location=location)
+    with closing(bl):
+        print("[boot]", info)
+        if probe is None and info_field(info, "app") != 0:
+            raise RuntimeError("未能读取当前版本，请先启动已有 APP 再升级")
+        if info_field(info, "base") != app_base or info_field(info, "cap") != APP_SIZE:
+            raise RuntimeError("Boot 布局不匹配，需要 0x%08X 起的 %d 字节 APP 区"
+                               % (app_base, APP_SIZE))
+        if probe is None:
+            print("[boot] 当前无有效 APP，恢复版本 %s" % fmt_fw_version(new_ver))
+        bl.stay()
+        _write_app(bl, app_base, data)
+
+    time.sleep(0.4)
+    end = time.monotonic() + 12.0
+    while time.monotonic() < end:
+        port = _upgrade_port(dev, location)
+        app = try_app(port, 1.0) if port else None
+        if app is not None:
+            with closing(app):
+                actual = app.info()
+                if actual.get("fw_magic") != APP_FW_MAGIC or actual.get("fw_version") != new_ver:
+                    raise RuntimeError("重启后 APP 校验失败，期望 %s，实读 %s"
+                                       % (fmt_fw_version(new_ver),
+                                          fmt_fw_version(actual.get("fw_version"))))
+                ver = fmt_fw_version(new_ver)
+                print("[app] %s 已确认运行版本 %s，离线容量 %d 字节"
+                      % (port, ver, actual["capacity"]))
+                return ver
+        time.sleep(0.25)
+    raise RuntimeError("APP 写入和 CRC 校验已通过，但重启后未收到 PING，无法确认升级结果")
+
+
+def _write_app(bl, app_base, data):
     print("[boot] 擦除 %d 字节 ..." % len(data))
     r = bl.cmd("ERASE %d" % len(data), timeout=15.0)
     if r != "OK":
@@ -791,34 +836,9 @@ def do_flash(dev, bin_path):
         raise RuntimeError("CRC 校验失败: %r" % r)
 
     print("[boot] 启动应用 ...")
-    bl.ser.write(b"RUN\n")
-    bl.read_line(2.0)
-    bl.close()
-    time.sleep(0.4)
-
-    # 等应用枚举, 确认版本 (MSC 模式无 CDC 应答, 升级本身已由 CRC 保证)
-    # boot(5740) -> app_msc(5742) 会换 COM 口, 每轮重新扫描
-    app = None
-    end = time.time() + 10.0
-    while time.time() < end:
-        adev = find_port(verbose=False)
-        if adev is not None:
-            app = try_app(adev, 1.0)
-            if app is not None:
-                break
-        time.sleep(0.3)
-    if app is None:
-        print("[app] 未收到 CDC 应答 (可能烧的是 APP_MSC 单功能版), 升级已完成且 CRC 已校验")
-        return None
-    ver = app.version()
-    print("[app] 版本:", ver)
-    logs = app.logs()
-    if logs:
-        print("[app] 启动日志:")
-        for ln in logs.splitlines():
-            print("   ", ln)
-    app.close()
-    return ver
+    response = bl.cmd("RUN", timeout=2.0)
+    if response and response != "OK":
+        raise RuntimeError("启动 APP 失败，Boot 返回 %r" % response)
 
 
 # ------------------------------------------------------------ 固件装载 ----
@@ -843,7 +863,7 @@ def hex_to_bin(path):
             addr = (raw[1] << 8) | raw[2]
             typ = raw[3]
             data = raw[4:4 + n]
-            if len(data) != n:
+            if len(raw) != n + 5 or (typ in (2, 4) and n != 2):
                 raise ValueError("HEX 第 %d 行数据长度不符" % lineno)
             if (sum(raw[:4 + n]) + raw[4 + n]) & 0xFF:
                 raise ValueError("HEX 第 %d 行校验和错误" % lineno)
@@ -1237,8 +1257,19 @@ def do_build(target="app_cdc"):
     uvproj = os.path.join(PROJ, "offline_prog.uvproj")
     log = os.path.join(ROOT, "build_%s.log" % target)
     print("[build]", tname)
-    pr = subprocess.run([UV4, "-b", uvproj, "-t", tname, "-j0", "-o", log],
-                        capture_output=True)
+    args = ["-b", uvproj, "-t", tname, "-j0", "-o", log]
+    try:
+        pr = subprocess.run([UV4, *args], capture_output=True)
+    except OSError as exc:
+        if getattr(exc, "winerror", None) != 740:
+            raise
+        # 部分安装要求由 Windows Shell 启动 µVision，让系统处理 UAC 提示。
+        env = dict(os.environ, UV_BUILD_EXE=UV4, UV_BUILD_ARGS=subprocess.list2cmdline(args))
+        pr = subprocess.run([
+            "powershell.exe", "-NoProfile", "-Command",
+            "$p = Start-Process -FilePath $env:UV_BUILD_EXE -ArgumentList $env:UV_BUILD_ARGS "
+            "-WindowStyle Hidden -Wait -PassThru -ErrorAction Stop; exit $p.ExitCode"
+        ], env=env)
     txt = open(log, "r", errors="replace").read() if os.path.exists(log) else ""
     if pr.returncode != 0 or "0 Error(s)" not in txt:
         print(txt[-3000:])

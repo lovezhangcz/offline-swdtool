@@ -282,7 +282,7 @@ typedef struct {
 #define APP_FW_VERSION_MINOR  1
 #endif
 #ifndef APP_FW_VERSION_PATCH
-#define APP_FW_VERSION_PATCH  48
+#define APP_FW_VERSION_PATCH  49
 #endif
 
 #define APP_STR_(x)         #x

@@ -1,15 +1,17 @@
 # =============================================================================
 #  STM32F103 SWD 离线编程器 — GNU Arm Embedded (arm-none-eabi-gcc) 构建脚本
 #
-#  与 Keil 工程 app_offline_prog/project/offline_prog.uvproj 的 5 个 target 一一对应:
+#  与 Keil 工程 app_offline_prog/project/offline_prog.uvproj 的 7 个 target 一一对应:
 #      boot             <-> offline_prog_BOOT            0x08000000 / 6KB
 #      app-cdc          <-> offline_prog_APP_CDC         0x08002000 / 22KB  USB_MODE=1
 #      app-msc          <-> offline_prog_APP_MSC         0x08002000 / 22KB  USB_MODE=3
+#      app-cdc-128k     <-> offline_prog_APP_CDC_128K    0x08002000 / 22KB  +FLASH_128K
+#      app-msc-128k     <-> offline_prog_APP_MSC_128K    0x08002000 / 22KB  +FLASH_128K
 #      app-cdc-256k     <-> offline_prog_APP_CDC_256K    0x08002000 / 22KB  +FLASH_256K
 #      app-msc-256k     <-> offline_prog_APP_MSC_256K    0x08002000 / 22KB  +FLASH_256K
 #
 #  用法 (在 gcc 目录下):
-#      make                 编译全部 5 个 target
+#      make                 编译全部 7 个 target
 #      make boot            只编译 boot
 #      make app-cdc         只编译 CDC 应用
 #      make clean           清理 build/
@@ -18,7 +20,7 @@
 #  Windows 下用 build.bat 更省事 (自动把工具链加入 PATH)。
 # =============================================================================
 
-VARIANTS := boot app-cdc app-msc app-cdc-256k app-msc-256k
+VARIANTS := boot app-cdc app-msc app-cdc-128k app-msc-128k app-cdc-256k app-msc-256k
 
 # ---------------------------------------------------------------- 顶层入口
 ifeq ($(BUILD_VARIANT),)
@@ -78,6 +80,12 @@ ifeq ($(VARIANT),app-cdc)
 endif
 ifeq ($(VARIANT),app-msc)
   DEFS     := -DSTM32F10X_MD -DBUILD_APP -DUSB_MODE=3
+endif
+ifeq ($(VARIANT),app-cdc-128k)
+  DEFS     := -DSTM32F10X_MD -DBUILD_APP -DUSB_MODE=1 -DFLASH_128K
+endif
+ifeq ($(VARIANT),app-msc-128k)
+  DEFS     := -DSTM32F10X_MD -DBUILD_APP -DUSB_MODE=3 -DFLASH_128K
 endif
 ifeq ($(VARIANT),app-cdc-256k)
   DEFS     := -DSTM32F10X_MD -DBUILD_APP -DUSB_MODE=1 -DFLASH_256K

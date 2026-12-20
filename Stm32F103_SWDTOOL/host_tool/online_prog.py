@@ -19,7 +19,7 @@
      加密成 .aesbin; 文件尾部携带目标芯片代码 (0=自动识别) + 64 字节保留区。
      加载 .aesbin 时在内存里解密还原, 界面上显示芯片代码。
      子窗口里的 [升级烧录器] 选择应用固件即可升级烧录器 (升级前校验识别码与
-     版本: 识别码不符或版本相同/更低会被拒绝, 版本 0 为调试版可覆盖任何版本)。
+     版本，已有应用时只允许升级到更高正式版本)。
   4. 上位机在线期间持续轮询, 烧录器据此判定"上位机在线"(3 秒内有命令),
      每次烧录结束都会报告结果 (成功/失败) 和累计成功次数, 界面同步更新。
      累计次数由烧录器保存在 Flash 流水区, 掉线重连也不会丢。
@@ -45,6 +45,7 @@ from tkinter import filedialog, messagebox, ttk
 import zlib
 
 import boot_flash as bf
+from app_upgrade_ui import choose_app, confirm_app
 import aesbin
 
 try:
@@ -135,7 +136,7 @@ class Worker(threading.Thread):
         self.burn_req = False
         self.upload_req = False       # 把镜像写入烧录器 (离线模式用)
         self.erase_req = False        # 整片擦除目标芯片 (含解除读保护)
-        self.upgrade_req = None       # 待执行的"升级烧录器"固件路径
+        self.upgrade_req = None       # 用户确认的串口和 APP 路径
         self.port = None              # 当前设备串口
         self.boot_mode = False        # 设备停在 boot (无应用)
         self.stream_mode = False      # 启用流水烧录
@@ -171,15 +172,18 @@ class Worker(threading.Thread):
             self.erase_req = False
             return r
 
-    def request_upgrade(self, path):
+    def request_upgrade(self, port, path):
         with self.lock:
-            self.upgrade_req = path
+            self.upgrade_req = (port, path)
 
     def take_upgrade(self):
         with self.lock:
             r = self.upgrade_req
             self.upgrade_req = None
-            return r
+        if r is not None and r[0] != self.port:
+            self.emit("log", text="烧录器串口已变化，请重新确认升级")
+            return None
+        return r[1] if r else None
 
     def take_upload(self):
         with self.lock:
@@ -474,7 +478,8 @@ class Worker(threading.Thread):
             for ln in buf.getvalue().replace("\r", "").splitlines():
                 if ln.strip():
                     self.emit("log", text=ln.strip())
-        self.emit("log", text="升级完成, 烧录器已重启 (版本 %s)" % (ver or "?"))
+        self.emit("progress", done=1, total=1)
+        self.emit("log", text="升级完成，烧录器已确认运行版本 %s" % ver)
 
     def run(self):
         app = None
@@ -741,18 +746,8 @@ class MakeAesbinDialog(tk.Toplevel):
         """选择应用固件并交给主窗口的 Worker 执行升级 (识别码/版本由升级流程校验)"""
         if self.on_upgrade is None:
             return
-        p = filedialog.askopenfilename(
-            title="选择烧录器应用固件 (升级用)",
-            filetypes=[("应用固件", "*.bin *.hex *.ihx"), ("所有文件", "*.*")])
+        p = choose_app(self)
         if not p:
-            return
-        if not messagebox.askyesno(
-                "确认升级",
-                "将把\n%s\n升级到烧录器的 APP 区。\n\n"
-                "升级前会校验固件识别码与版本: 识别码不符、或版本相同/更低会被拒绝"
-                " (版本 0 为调试版, 可覆盖任何版本)。\n"
-                "升级期间请勿断开 USB, 完成后烧录器会自动重启。\n\n继续?"
-                % os.path.basename(p)):
             return
         self.destroy()                   # 关掉子窗口, 便于查看主窗口日志
         self.on_upgrade(p)
@@ -999,17 +994,21 @@ class App(tk.Tk):
         MakeAesbinDialog(self, self._request_upgrade)
 
     def _request_upgrade(self, path):
-        if not self.dev_online and not self.dev_boot:
+        port = self.worker.port
+        if not port or not (self.dev_online or self.dev_boot):
             messagebox.showwarning("未连接", "烧录器未连接, 无法升级")
             return
+        if self.burning:
+            messagebox.showwarning("设备忙", "请等待当前任务结束再升级")
+            return
+        if not confirm_app(self, port, path):
+            return
         self._log("请求升级烧录器: %s" % os.path.basename(path))
-        self.worker.request_upgrade(path)
+        self.worker.request_upgrade(port, path)
 
     def _recover_app(self):
         """设备停在 boot 时, 用 boot 协议把应用固件写回去"""
-        p = filedialog.askopenfilename(
-            title="选择烧录器应用固件 (offline_prog_app_cdc.bin/.hex)",
-            filetypes=[("应用固件", "*.bin *.hex *.ihx"), ("所有文件", "*.*")])
+        p = choose_app(self)
         if not p:
             return
         self._request_upgrade(p)

@@ -95,9 +95,9 @@
   #endif
 #endif
 
-/* RX 缓冲尺寸描述: 64B -> BL_SIZE=1, NUM_BLOCK=2 */
-#define RXSIZE_64           0x8800u
-#define RXSIZE_16           0x8400u
+/* RX 缓冲尺寸: 64B=2×32B (NUM_BLOCK=1, 0x8400), 16B=8×2B (0x2000) */
+#define RXSIZE_64           0x8400u
+#define RXSIZE_16           0x2000u
 
 /* ------------------------------------------------ 内部工具 --------------- */
 static uint16_t ep_rd(uint8_t ep) { return USB_EPnR(ep); }
@@ -257,7 +257,10 @@ void USB_LP_CAN1_RX0_IRQHandler(void)
 {
     uint16_t istr;
 
-    while ((istr = USB_ISTR) != 0) {
+    /* CTR 清除后部分兼容芯片仍保留只读 EP_ID。只轮询已使能的事件，
+       避免在非零端点收发后卡在中断中，阻塞主循环和看门狗。 */
+    while (((istr = (uint16_t)USB_ISTR) &
+            (ISTR_RESET | ISTR_SUSP | ISTR_WKUP | ISTR_CTR)) != 0u) {
         if (istr & ISTR_RESET) {
             USB_ISTR = (uint16_t)~ISTR_RESET;
             usb_endpoints_reset();
@@ -307,7 +310,5 @@ void USB_LP_CAN1_RX0_IRQHandler(void)
             }
             continue;
         }
-        /* 其余未使能的标志不会置位; 防御性清除可写位 */
-        USB_ISTR = (uint16_t)~(istr & ~(ISTR_CTR));
     }
 }

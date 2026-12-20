@@ -27,18 +27,27 @@
 0x08008000 - 0x0800FFFF  目标固件镜像存储区 32KB (含 32 字节头)
 ```
 
-> 很多 C8T6 实际是 128KB 硅片。若确认芯片有 128KB,可在 `board.h`
-> 打开 `FLASH_128K` 宏,镜像容量扩大为 96KB。
+镜像区首页 1 KiB 留给镜像头和文件信息。默认 64K 版可装 31 KiB。
+本次实测的 128 KiB 主控请选择 `offline_prog_APP_CDC_128K`（GCC 对应
+`app-cdc-128k`），使用 A 板引脚。镜像区为 0x08008000 至 0x0801FFFF，
+从 0x08008400 起可写 97,280 字节（95 KiB），包括上位机附加的尾部信息。
+复合设备使用 `offline_prog_APP_MSC_128K`。不同容量共用 Boot。
 
 ## 编译与首次烧录
 
-1. 用 Keil MDK5 打开 `project/offline_prog.uvproj`,直接 Build
-   (已在 `C:\Keil_v5\ARM\ARMCC` 下用 armcc 5.06 全量编译链接验证,
-   0 警告;`build_check/` 里留有参考 axf/bin)。
-2. 首次需要把 `offline_prog.hex` 烧进编程器主板:
-   用另一支调试器(ST-Link/J-Link)接主板的 SWD 口烧录,
-   或用 F103 串口 ISP(BOOT0 拉高 + USART1)。
-   之后它就自给自足了。
+在本目录运行以下命令，使用 Keil ARMCC 5 构建 128K CDC 版。脚本会查找
+C 盘或 D 盘的 Keil_v5，也可通过环境变量 `KEIL_ROOT` 指定安装目录。
+
+```powershell
+python ../host_tool/boot_flash.py build boot
+python ../host_tool/boot_flash.py build app_cdc_128k
+python gcc/tools/gen_flag.py ../host_tool/out/app_cdc_128k.bin ../host_tool/out/flag.bin ../host_tool/out/boot.bin ../host_tool/out/offline_prog_cdc_128k_keil.bin
+```
+
+用 J-Link 将合并包 `offline_prog_cdc_128k_keil.bin` 写入烧录器主控
+`0x08000000`，按扇区擦除并回读校验。合并包包含 Boot、匹配 App 的长度和
+CRC32 标志、App。每次直接下载新 App 时都需要更新标志。通过 USB 升级时
+使用单独的 `app_cdc_128k.bin`。GCC 用法见 [GCC 说明](gcc/README.md)。
 
 ## 上位机使用(host_tool/swdtool.py)
 

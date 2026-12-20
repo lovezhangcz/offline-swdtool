@@ -9,7 +9,7 @@
 功能:
     串口选择/连接、设备信息、SWD 探测、读取设备日志
     固件支持 .bin 与 .hex (HEX 由上位机自动转成 BIN 后下发)
-    离线烧录 (tgt, 固件 <=36KB, 先存本机镜像区再烧目标)
+    离线烧录 (使用烧录器内已保存的镜像)
     流式烧录 (strm, 大小只受目标 Flash 容量限制)
     整片擦除目标芯片 (带确认, 擦完校验首末字为空白)
     清除烧录器固件 (删除板内镜像, 之后不再自动烧录)
@@ -41,11 +41,11 @@ except Exception:
     MakeAesbinDialog = None
 
 import aesbin
+from app_upgrade_ui import choose_app, confirm_app
 
 ROOT = os.path.dirname(os.path.abspath(__file__))
 LOG_DIR = os.path.join(ROOT, "logs")
 DEF_BIN_DIR = os.path.join(ROOT, "..", "testprj", "project", "obj")
-IMG_MAX = 31 * 1024                          # 镜像区可用上限 (32KB - 1KB 头页)
 
 
 def ts():
@@ -213,14 +213,9 @@ class FlashGui:
             if fl & aesbin.FLAG_LOCK:
                 extra += " 烧后上锁"
         payload = len(data) + len(meta["trailer"])
-        if payload <= IMG_MAX:
-            self.lbl_bin.config(
-                text="%s  %d 字节%s  起始 0x%08X — 离线烧录/流式烧录均可"
-                     % (kind, len(data), extra, addr), foreground="#2e7d32")
-        else:
-            self.lbl_bin.config(
-                text="%s  %d 字节%s  起始 0x%08X — 超出 31KB, 只能用流式烧录"
-                     % (kind, len(data), extra, addr), foreground="#c62828")
+        self.lbl_bin.config(
+            text="%s  %d 字节%s  起始 0x%08X — 离线占用 %d 字节，写入前核对设备容量"
+                 % (kind, len(data), extra, addr, payload), foreground="#2e7d32")
 
     # ------------------------------------------------------------ 日志 ----
     def log(self, s):
@@ -411,11 +406,7 @@ class FlashGui:
         def job():
             dev = self._need_dev()
             p = self._need_bin()
-            _, data, meta = bf.load_image_ex(p)
-            payload = len(data) + len(meta["trailer"])
-            if payload > IMG_MAX:
-                raise RuntimeError("固件 %d 字节(含尾部)超过 31KB, 本机镜像区放不下"
-                                   % payload)
+            # do_upload 按 GET_INFO 上报的实际可用容量校验，包含尾部信息。
             return bf.do_upload(dev, p)
         self.run_task("写入烧录器", job)
 
@@ -452,20 +443,28 @@ class FlashGui:
         self.run_task("U盘模式烧录 (msc)", job)
 
     def on_flash_app(self):
-        def job():
-            dev = self._need_dev()
-            return bf.do_flash(dev, self._need_bin())
-        self.run_task("升级主板应用", job)
+        path = choose_app(self.root)
+        if path:
+            self._upgrade_app(path)
 
     def on_make_aesbin(self):
         if MakeAesbinDialog is None:
             messagebox.showerror("不可用", "无法加载制作窗口 (online_prog.py)")
             return
-        MakeAesbinDialog(self.root, on_upgrade=self._upgrade_from_maker)
+        MakeAesbinDialog(self.root, on_upgrade=self._upgrade_app)
 
-    def _upgrade_from_maker(self, path):
-        self.run_task("升级主板应用",
-                      lambda: bf.do_flash(self._need_dev(), path))
+    def _upgrade_app(self, path):
+        dev = self._dev()
+        if not dev:
+            messagebox.showwarning("未连接", "请先选择烧录器串口")
+            return
+        if not confirm_app(self.root, dev, path):
+            return
+
+        def job():
+            bf.do_flash(dev, path)
+            return 0
+        self.run_task("升级主板应用", job)
 
     def on_rdp_lock(self):
         if not messagebox.askyesno(

@@ -70,10 +70,18 @@ static void build_str(uint8_t *desc, const char *ascii, uint8_t hex_serial)
     uint8_t i = 0, n = 0;
     if (hex_serial) {
         const volatile uint8_t *uid = (const volatile uint8_t *)0x1FFFF7E8u;
+        uint8_t uid_buf[12];
         uint8_t k;
+        uint8_t uid_nonzero = 0;
+        /* 部分兼容 MCU 的 UID 全为 0，使用固定非零序列号（同类板间不唯一）。 */
+        for (k = 0; k < 12; k++) {
+            uid_buf[k] = uid[k];
+            uid_nonzero |= uid_buf[k];
+        }
+        if (!uid_nonzero) uid_buf[11] = 1u;
         desc[0] = 2 + 24 * 2; desc[1] = 0x03;
         for (k = 0; k < 12; k++) {
-            uint8_t b = uid[k];
+            uint8_t b = uid_buf[k];
             desc[2 + (2*k)*2]   = (uint8_t)((b >> 4) < 10 ? '0'+(b>>4)   : 'A'+(b>>4)-10);
             desc[3 + (2*k)*2]   = 0;
             desc[2 + (2*k+1)*2] = (uint8_t)((b & 15) < 10 ? '0'+(b&15)   : 'A'+(b&15)-10);

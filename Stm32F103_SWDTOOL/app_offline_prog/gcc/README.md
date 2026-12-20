@@ -2,7 +2,7 @@
 
 这是 `project/offline_prog.uvproj`（Keil MDK / ARMCC）之外新增的 **GCC 编译链工程**。
 
-两份工程共用同一套源码，原 Keil 工程与源码**不做任何修改**；GCC 专属的启动文件、
+两份工程共用同一套源码。GCC 专属的启动文件、
 
 链接脚本、`at()` 属性兼容头、构建与烧录脚本都放在本目录。
 
@@ -15,6 +15,8 @@
 | `boot`         | `offline_prog_BOOT`         | `BUILD_BOOT USB_MODE=1`           | 0x08000000 / 6 KB  |
 | `app-cdc`      | `offline_prog_APP_CDC`      | `BUILD_APP USB_MODE=1`            | 0x08002000 / 22 KB |
 | `app-msc`      | `offline_prog_APP_MSC`      | `BUILD_APP USB_MODE=3`            | 0x08002000 / 22 KB |
+| `app-cdc-128k` | `offline_prog_APP_CDC_128K` | `BUILD_APP USB_MODE=1 FLASH_128K` | 0x08002000 / 22 KB |
+| `app-msc-128k` | `offline_prog_APP_MSC_128K` | `BUILD_APP USB_MODE=3 FLASH_128K` | 0x08002000 / 22 KB |
 | `app-cdc-256k` | `offline_prog_APP_CDC_256K` | `BUILD_APP USB_MODE=1 FLASH_256K` | 0x08002000 / 22 KB |
 | `app-msc-256k` | `offline_prog_APP_MSC_256K` | `BUILD_APP USB_MODE=3 FLASH_256K` | 0x08002000 / 22 KB |
 
@@ -41,7 +43,7 @@ RAM：0x20000000，20 KB（栈顶 `_estack = 0x20005000`）。
 ```
 gcc/
 
-├── Makefile                      # 全部构建规则（5 个 variant）
+├── Makefile                      # 全部构建规则（7 个 variant）
 
 ├── build.bat                     # Windows 一键编译（自动配 PATH）
 
@@ -105,7 +107,7 @@ LDFLAGS: -nostartfiles -flto -T\<linker.ld> -Wl,--gc-sections
 ```
 cd app\_offline\_prog\gcc
 
-build.bat                 :: 全部 5 个 target
+build.bat                 :: 全部 7 个 target
 
 build.bat boot            :: 只编 boot
 
@@ -299,20 +301,23 @@ build\app-cdc\flag.bin    # gen\_flag.py 生成的升级标志页
 
 | variant      | GCC (-Oz + -flto)        | Keil ARMCC |
 | ------------ | ------------------------ | ---------- |
-| boot         | 5 196 B / 6 KB           | 5 640 B    |
-| app-cdc      | 17 044 B / 22 KB         | 17 200 B   |
-| app-msc      | 22 188 B / 22 KB (98.5%) | 22 116 B   |
-| app-cdc-256k | 17 044 B                 | —          |
-| app-msc-256k | 22 208 B                 | —          |
+| boot         | 5 236 B  | 5 744 B |
+| app-cdc      | 17 080 B | 17 372 B |
+| app-msc      | 22 192 B | 22 332 B |
+| app-cdc-128k | 17 080 B | 17 372 B |
+| app-msc-128k | 22 208 B | 22 344 B |
+| app-cdc-256k | 17 080 B | 17 372 B |
+| app-msc-256k | 22 212 B | 22 340 B |
 
-> `FLASH_256K`
->
->  只出现在 Makefile/README 里，源码中没有任何地方引用它，
-> 所以 
->
-> `*-256k`
->
->  与非 256k 变体的镜像内容基本一致（这是源码现状，不是漏编译）。
+容量宏由 `source/board.h` 使用。默认、128K 和 256K 的 CDC 载荷上限分别为
+31、95 和 107 KiB。默认 `make flash` 仍写入 64K 配置。
+
+在 gcc 目录构建 128K CDC 合并包，按扇区擦除后写入主控 0x08000000。
+
+```powershell
+.\build.bat boot app-cdc-128k
+python tools/gen_flag.py build/app-cdc-128k/offline_prog_app_cdc_128k.bin build/app-cdc-128k/flag.bin build/boot/offline_prog_boot.bin build/app-cdc-128k/offline_prog_cdc_128k_gcc.bin
+```
 
 
 
