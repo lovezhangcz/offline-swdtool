@@ -381,9 +381,9 @@
           <GroupName>USER</GroupName>
           <Files>
             <File>
-              <FileName>main.c</FileName>
+              <FileName>main_usb_test.c</FileName>
               <FileType>1</FileType>
-              <FilePath>..\USER\main.c</FilePath>
+              <FilePath>..\USER\main_usb_test.c</FilePath>
             </File>
             <File>
               <FileName>CMSIS-DAP.c</FileName>
